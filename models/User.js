@@ -26,6 +26,12 @@ const userSchema = new mongoose.Schema({
     trim: true,
     maxlength: [20, 'Phone number cannot exceed 20 characters']
   },
+  user_type: {
+    type: String,
+    enum: ['customer', 'vendor'],
+    default: 'customer',
+    required: true
+  },
   created_at: {
     type: Date,
     default: Date.now

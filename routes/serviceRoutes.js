@@ -59,11 +59,11 @@ router.get('/:id', async (req, res) => {
 // @access  Public
 router.post('/', [
   body('vendor_id').isMongoId().withMessage('Valid vendor ID is required'),
-  body('category_id').isMongoId().withMessage('Valid category ID is required'),
   body('title').trim().isLength({ min: 1 }).withMessage('Service title is required'),
   body('description').trim().isLength({ min: 1 }).withMessage('Service description is required'),
   body('price').isNumeric().withMessage('Valid price is required'),
-  body('city').trim().isLength({ min: 1 }).withMessage('City is required')
+  body('city').trim().isLength({ min: 1 }).withMessage('City is required'),
+  body('category_name').trim().isLength({ min: 1 }).withMessage('Category name is required')
 ], async (req, res) => {
   try {
     const errors = validationResult(req);
@@ -71,7 +71,7 @@ router.post('/', [
       return res.status(400).json({ errors: errors.array() });
     }
 
-    const { vendor_id, category_id, title, description, price, city, images, availability } = req.body;
+    const { vendor_id, title, description, price, city, category_name, images, availability } = req.body;
 
     // Verify vendor exists
     const vendor = await Vendor.findById(vendor_id);
@@ -79,15 +79,21 @@ router.post('/', [
       return res.status(400).json({ message: 'Vendor not found' });
     }
 
-    // Verify category exists
-    const category = await Category.findById(category_id);
+    // Find or create category
+    let category = await Category.findOne({ category_name: category_name.toLowerCase() });
     if (!category) {
-      return res.status(400).json({ message: 'Category not found' });
+      // Create new category if it doesn't exist
+      category = new Category({
+        category_name: category_name.toLowerCase(),
+        description: `Services related to ${category_name}`
+      });
+      await category.save();
+      console.log(`Created new category: ${category_name}`);
     }
 
     const service = new Service({
       vendor_id,
-      category_id,
+      category_id: category._id,
       title,
       description,
       price,

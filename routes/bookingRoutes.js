@@ -19,6 +19,7 @@ router.get('/', async (req, res) => {
     if (status) query.status = status;
 
     let bookings = await Booking.find(query)
+      .populate('user_id', 'full_name email')
       .populate({
         path: 'event_id',
         populate: {
@@ -44,8 +45,7 @@ router.get('/', async (req, res) => {
     // Filter by user_id if provided
     if (user_id) {
       bookings = bookings.filter(booking => 
-        booking.event_id && booking.event_id.user_id && 
-        booking.event_id.user_id._id.toString() === user_id
+        booking.user_id && booking.user_id._id.toString() === user_id
       );
     }
 
@@ -97,10 +97,11 @@ router.get('/:id', async (req, res) => {
 // @desc    Create new booking
 // @access  Public
 router.post('/', [
-  body('event_id').isMongoId().withMessage('Valid event ID is required'),
+  body('user_id').isMongoId().withMessage('Valid user ID is required'),
   body('service_id').isMongoId().withMessage('Valid service ID is required'),
   body('total_amount').isNumeric().withMessage('Valid total amount is required'),
   body('service_date').isISO8601().withMessage('Valid service date is required'),
+  body('event_id').optional().isMongoId().withMessage('Valid event ID is required'),
   body('service_time').optional().trim(),
   body('special_requirements').optional().isLength({ max: 500 }).withMessage('Special requirements too long'),
   body('customer_notes').optional().isLength({ max: 500 }).withMessage('Customer notes too long')
@@ -111,12 +112,13 @@ router.post('/', [
       return res.status(400).json({ errors: errors.array() });
     }
 
-    const { event_id, service_id, total_amount, service_date, service_time, special_requirements, customer_notes } = req.body;
+    const { user_id, service_id, total_amount, service_date, event_id, service_time, special_requirements, customer_notes } = req.body;
 
-    // Verify event exists
-    const event = await Event.findById(event_id);
-    if (!event) {
-      return res.status(400).json({ message: 'Event not found' });
+    // Verify user exists
+    const User = require('../models/User');
+    const user = await User.findById(user_id);
+    if (!user) {
+      return res.status(400).json({ message: 'User not found' });
     }
 
     // Verify service exists
@@ -125,9 +127,19 @@ router.post('/', [
       return res.status(400).json({ message: 'Service not found' });
     }
 
+    // Verify event exists if provided
+    let event = null;
+    if (event_id) {
+      event = await Event.findById(event_id);
+      if (!event) {
+        return res.status(400).json({ message: 'Event not found' });
+      }
+    }
+
     const booking = new Booking({
-      event_id,
+      user_id,
       service_id,
+      event_id: event_id || null,
       total_amount,
       service_date,
       service_time,
@@ -138,13 +150,16 @@ router.post('/', [
     await booking.save();
     
     // Populate the response
-    await booking.populate({
-      path: 'event_id',
-      populate: {
-        path: 'user_id',
-        select: 'full_name email'
-      }
-    });
+    await booking.populate('user_id', 'full_name email');
+    if (booking.event_id) {
+      await booking.populate({
+        path: 'event_id',
+        populate: {
+          path: 'user_id',
+          select: 'full_name email'
+        }
+      });
+    }
     await booking.populate({
       path: 'service_id',
       populate: [

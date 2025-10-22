@@ -82,19 +82,38 @@ export default function RaptureEvents() {
     e.preventDefault();
     try {
       setLoading(true);
-      // For demo purposes, we'll use simple authentication
-      // In a real app, you'd validate against the database
-      if (loginForm.email && loginForm.password) {
-        setIsLoggedIn(true);
-        setCurrentUser({ email: loginForm.email, name: 'Demo User' });
-        setUserType(loginForm.email.includes('vendor') ? 'vendor' : 'customer');
-        setShowLogin(false);
-        setError(null);
-      } else {
+      setError(null);
+      
+      if (!loginForm.email || !loginForm.password) {
         setError('Please fill in all fields');
+        return;
+      }
+
+      const response = await fetch(`${API_BASE_URL}/users/login`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          email: loginForm.email,
+          password: loginForm.password
+        })
+      });
+
+      const data = await response.json();
+
+      if (response.ok) {
+        setIsLoggedIn(true);
+        setCurrentUser(data.user);
+        setUserType(data.user.user_type);
+        setShowLogin(false);
+        setLoginForm({ email: '', password: '' });
+      } else {
+        setError(data.message || 'Login failed. Please try again.');
       }
     } catch (err) {
-      setError('Login failed. Please try again.');
+      console.error('Login error:', err);
+      setError('Login failed. Please check your connection and try again.');
     } finally {
       setLoading(false);
     }
@@ -104,22 +123,59 @@ export default function RaptureEvents() {
     e.preventDefault();
     try {
       setLoading(true);
-      // For demo purposes, we'll create a simple user
-      if (registerForm.name && registerForm.email && registerForm.password) {
+      setError(null);
+      
+      console.log('Registration form data:', registerForm);
+      
+      if (!registerForm.name || !registerForm.email || !registerForm.password) {
+        setError('Please fill in all required fields');
+        return;
+      }
+
+      const requestData = {
+        full_name: registerForm.name,
+        email: registerForm.email,
+        password_hash: registerForm.password,
+        phone_number: registerForm.phone,
+        user_type: registerForm.userType
+      };
+      
+      console.log('Sending registration request:', requestData);
+      console.log('API URL:', `${API_BASE_URL}/users`);
+
+      const response = await fetch(`${API_BASE_URL}/users`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(requestData)
+      });
+
+      console.log('Response status:', response.status);
+      const data = await response.json();
+      console.log('Response data:', data);
+
+      if (response.ok) {
         setIsLoggedIn(true);
-        setCurrentUser({ 
-          name: registerForm.name, 
-          email: registerForm.email 
-        });
-        setUserType(registerForm.userType);
+        setCurrentUser(data);
+        setUserType(data.user_type);
         setShowLogin(false);
         setShowRegister(false);
-        setError(null);
+        setRegisterForm({ 
+          name: '', 
+          email: '', 
+          password: '', 
+          phone: '', 
+          userType: 'customer' 
+        });
+        console.log('Registration successful!');
       } else {
-        setError('Please fill in all fields');
+        console.error('Registration failed:', data);
+        setError(data.message || 'Registration failed. Please try again.');
       }
     } catch (err) {
-      setError('Registration failed. Please try again.');
+      console.error('Registration error:', err);
+      setError('Registration failed. Please check your connection and try again.');
     } finally {
       setLoading(false);
     }
@@ -140,11 +196,28 @@ export default function RaptureEvents() {
     e.preventDefault();
     try {
       setLoading(true);
+      setError(null);
+      
+      if (!newService.title || !newService.description || !newService.price || !newService.city || !newService.category) {
+        setError('Please fill in all fields');
+        return;
+      }
+
+      // Get vendor ID for the current user
+      const vendorResponse = await fetch(`${API_BASE_URL}/users/${currentUser._id}/vendor`);
+      if (!vendorResponse.ok) {
+        setError('Vendor profile not found. Please contact support.');
+        return;
+      }
+      const vendor = await vendorResponse.json();
+
       const serviceData = {
-        ...newService,
+        title: newService.title,
+        description: newService.description,
         price: parseFloat(newService.price),
-        vendor_id: 'demo_vendor_id', // In real app, use actual vendor ID
-        category_id: 'demo_category_id' // In real app, use actual category ID
+        city: newService.city,
+        category_name: newService.category,
+        vendor_id: vendor._id
       };
       
       const response = await fetch(`${API_BASE_URL}/services`, {
@@ -153,16 +226,19 @@ export default function RaptureEvents() {
         body: JSON.stringify(serviceData)
       });
       
+      const data = await response.json();
+      
       if (response.ok) {
         setNewService({ title: '', description: '', price: '', city: '', category: '' });
         await loadUserData(); // Reload data
         setError(null);
         alert('Service created successfully!');
       } else {
-        setError('Failed to create service');
+        setError(data.message || 'Failed to create service');
       }
     } catch (err) {
-      setError('Failed to create service');
+      console.error('Service creation error:', err);
+      setError('Failed to create service. Please try again.');
     } finally {
       setLoading(false);
     }
@@ -171,12 +247,22 @@ export default function RaptureEvents() {
   const handleBookService = async (serviceId) => {
     try {
       setLoading(true);
+      setError(null);
+      
+      // Find the service to get its price
+      const service = services.find(s => s._id === serviceId);
+      if (!service) {
+        setError('Service not found');
+        return;
+      }
+
       const bookingData = {
-        event_id: 'demo_event_id',
+        user_id: currentUser._id,
         service_id: serviceId,
-        total_amount: 1000, // Demo amount
+        total_amount: service.price,
         service_date: new Date().toISOString(),
-        status: 'pending'
+        service_time: '10:00 AM', // Default time
+        customer_notes: `Booking for ${service.title}`
       };
       
       const response = await fetch(`${API_BASE_URL}/bookings`, {
@@ -185,15 +271,18 @@ export default function RaptureEvents() {
         body: JSON.stringify(bookingData)
       });
       
+      const data = await response.json();
+      
       if (response.ok) {
         await loadUserData(); // Reload data
         setError(null);
         alert('Booking created successfully!');
       } else {
-        setError('Failed to create booking');
+        setError(data.message || 'Failed to create booking');
       }
     } catch (err) {
-      setError('Failed to create booking');
+      console.error('Booking error:', err);
+      setError('Failed to create booking. Please try again.');
     } finally {
       setLoading(false);
     }
@@ -393,7 +482,7 @@ export default function RaptureEvents() {
             <div>
               <h1 className="text-2xl font-bold text-blue-600">Rapture Events</h1>
               <p className="text-sm text-gray-600">
-                Welcome, {currentUser?.name} ({userType})
+                Welcome, {currentUser?.full_name} ({userType})
               </p>
             </div>
             <button
